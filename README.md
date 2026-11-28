@@ -23,17 +23,6 @@ The plugin assembly is `Kumo.Plugin.dll` and the factory type is
         PhotonApiSecret="change-me" />
 ```
 
-Kumo checks for staff close and kick commands every three seconds. Empty rooms use
-the Photon server's normal room lifecycle.
-
-## World media sync
-
-Kumo relays the 2026 client's Udon network calls (event 18) and unreliable Udon
-serialization (event 17). World video players use Udon events to start, seek, and
-share playback state. These events are handled in normal operation; `DiscoveryMode`
-is not required. Kumo also preserves a relayed event's Photon cache instruction so
-clients can replay state to late joiners when they request caching.
-
 ## License
 
 Kumo is derived from AGPL-3.0 code and remains licensed under AGPL-3.0.
