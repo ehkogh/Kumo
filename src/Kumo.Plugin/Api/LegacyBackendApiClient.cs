@@ -43,11 +43,35 @@ public sealed class LegacyBackendApiClient : IKumoApiClient
             ("roomId", roomId),
             ("userId", userId));
 
-    public void GameClosed(string roomId) =>
+    public void GameClosed(string roomId, string runId, string reason) =>
         GetString(
             "/api/1/photon/gameClosed",
             ("secret", _options.ApiSecret),
-            ("roomId", roomId));
+            ("roomId", roomId),
+            ("runId", runId),
+            ("reason", reason));
+
+    public List<InstanceCommand> GetInstanceCommands(string roomId, string runId, int capacity,
+        IReadOnlyList<(string UserId, string Platform)> players)
+    {
+        var uri = $"{_options.ApiUrl}/api/1/photon/instanceCommands?secret={Uri.EscapeDataString(_options.ApiSecret)}";
+        var body = JsonConvert.SerializeObject(new
+        {
+            roomId, runId, capacity,
+            players = players.Select(p => new { userId = p.UserId, platform = p.Platform }).ToArray(),
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var response = Http.PostAsync(uri, new StringContent(body, System.Text.Encoding.UTF8, "application/json"), timeout.Token)
+            .GetAwaiter().GetResult();
+        response.EnsureSuccessStatusCode();
+        return JsonConvert.DeserializeObject<List<InstanceCommand>>(
+            response.Content.ReadAsStringAsync().GetAwaiter().GetResult()) ?? new();
+    }
+
+    public void InstanceCommandDone(string roomId, string runId, string commandId, bool applied) =>
+        GetString("/api/1/photon/instanceCommandDone", ("secret", _options.ApiSecret),
+            ("roomId", roomId), ("runId", runId), ("commandId", commandId),
+            ("applied", applied ? "true" : "false"));
 
     public List<Dictionary<string, object>> GetPurchases(string userId, string worldId)
     {

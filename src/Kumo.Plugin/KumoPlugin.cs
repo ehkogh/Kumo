@@ -23,6 +23,7 @@ public sealed class KumoPlugin : PluginBase
     private PurchaseService? _purchases;
     private OwnershipService? _ownership;
     private SharingService? _sharing;
+    private InstanceControlService? _control;
 
     public override string Name => "Kumo";
 
@@ -74,6 +75,9 @@ public sealed class KumoPlugin : PluginBase
         _ownership = ownership;
         var sharing = new SharingService(host, log, state, api);
         _sharing = sharing;
+        var control = new InstanceControlService(state, api, host, log,
+            options.MaxRoomAgeHours, options.EmptyRoomCloseMinutes);
+        _control = control;
         var purchases = AuthorizationService.IsLocalRoom(state.GameId) ? null : new PurchaseService(state, api, host, log);
         _purchases = purchases;
 
@@ -109,6 +113,7 @@ public sealed class KumoPlugin : PluginBase
         rateLimits.Start();
         persistence.Start();
         purchases?.Start();
+        control.Start();
         log.Info($"Kumo: player persistence stored in {options.PersistencePath}");
         errorMsg = string.Empty;
         return true;
@@ -147,6 +152,8 @@ public sealed class KumoPlugin : PluginBase
         _state.Capacity = Math.Max(1, identity.WorldCapacity);
         _state.WorldAuthor = identity.WorldAuthor ?? string.Empty;
         _state.InstanceCreator = identity.InstanceCreator ?? string.Empty;
+        _state.InstanceRunId = identity.InstanceRunId ?? string.Empty;
+        _state.CreatedAt = DateTimeOffset.UtcNow;
 
         var actor = CreateActor(1, identity);
         _state.Actors[1] = actor;
@@ -169,6 +176,12 @@ public sealed class KumoPlugin : PluginBase
         if (!Ready(info))
             return;
 
+        if (_control?.Closing == true)
+        {
+            info.Fail("This instance is closing.");
+            return;
+        }
+
         var identity = InLocalRoom
             ? _authorization!.AuthorizeLocal(info.UserId)
             : _authorization!.Authorize(
@@ -182,6 +195,9 @@ public sealed class KumoPlugin : PluginBase
             info.Fail("Invalid join token.");
             return;
         }
+
+        if (!string.IsNullOrEmpty(identity.InstanceRunId))
+            _state!.InstanceRunId = identity.InstanceRunId;
 
         var isStaff = identity.User.Tags.Contains("admin_moderator");
         var isCapacityExempt = isStaff ||
@@ -253,6 +269,7 @@ public sealed class KumoPlugin : PluginBase
     public override void OnCloseGame(ICloseGameCallInfo info)
     {
         _sharing?.Stop();
+        _control?.Stop();
         _rateLimits?.Stop();
         _purchases?.Stop();
         _persistence?.OnClose();
@@ -261,7 +278,7 @@ public sealed class KumoPlugin : PluginBase
         {
             try
             {
-                _api.GameClosed(_state.GameId);
+                _api.GameClosed(_state.GameId, _state.InstanceRunId, _state.CloseReason);
             }
             catch (Exception ex)
             {

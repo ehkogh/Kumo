@@ -20,10 +20,13 @@ namespace Kumo.Plugin.Protocol;
 /// </remarks>
 public static class EventCodes
 {
-    // ---- Raised by clients: seen from the 2026 client ---------------------------------------
+    // ---- Raised by clients: observed locally or named in the 2026 client event table --------
 
     /// <summary>Encoded uSpeak audio; observed after the server enables voice with event 8.</summary>
     public const byte Voice = 1;
+
+    /// <summary>Networked object serialization (client 2026.4 event table).</summary>
+    public const byte ObjectSerialization = 7;
 
     /// <summary>Client view-interest updates; the server replies with a Boolean on the same code.</summary>
     public const byte Interest = 8;
@@ -37,6 +40,9 @@ public static class EventCodes
     /// <summary>Binary sync of players and networked objects, periodic; relayed. (2022: 9.)</summary>
     public const byte Sync = 12;
 
+    /// <summary>Unreliable serialization of networked props.</summary>
+    public const byte PropSerialization = 14;
+
     /// <summary>
     /// Avatar parameter sync (expressions, gestures): FlatBuffers, sent whenever parameters
     /// change, so constantly in a busy room. Relayed. First mistaken for the user-record update
@@ -47,6 +53,12 @@ public static class EventCodes
 
     /// <summary>Movement, about 15 a second; relayed. (2022: 7.)</summary>
     public const byte Movement = 16;
+
+    /// <summary>Unreliable Udon serialization, including world object state.</summary>
+    public const byte UdonUnreliableSerialization = 17;
+
+    /// <summary>Udon network calls, including SendCustomNetworkEvent from world video controls.</summary>
+    public const byte UdonNetworkCall = 18;
 
     /// <summary>New in 2026, payload <c>[[]]</c> on join; meaning unknown. Relayed.</summary>
     public const byte Unknown23 = 23;
@@ -90,6 +102,9 @@ public static class EventCodes
 
     /// <summary>Who may interact with whom (PhysBones, contacts).</summary>
     public const byte InteractionPermissions = 60;
+
+    /// <summary>Additional prop serialization used by the 2026 client.</summary>
+    public const byte AdditionalPropSerialization = 61;
 
     /// <summary>
     /// New in 2026: a content token request for the file a player is about to download,

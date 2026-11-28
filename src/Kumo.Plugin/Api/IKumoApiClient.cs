@@ -12,7 +12,12 @@ public interface IKumoApiClient
 
     void PlayerLeft(string roomId, string userId);
 
-    void GameClosed(string roomId);
+    void GameClosed(string roomId, string runId, string reason);
+
+    List<InstanceCommand> GetInstanceCommands(string roomId, string runId, int capacity,
+        IReadOnlyList<(string UserId, string Platform)> players);
+
+    void InstanceCommandDone(string roomId, string runId, string commandId, bool applied);
 
     /// <summary>The player's owned products of this world, one record per product (VRCat /photon/purchases).</summary>
     List<Dictionary<string, object>> GetPurchases(string userId, string worldId);

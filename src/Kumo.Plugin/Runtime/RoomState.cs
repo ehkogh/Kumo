@@ -17,6 +17,12 @@ public sealed class RoomState
 
     public string GameId { get; set; } = string.Empty;
 
+    public string InstanceRunId { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public string CloseReason { get; set; } = "empty";
+
     public string WorldAuthor { get; set; } = string.Empty;
 
     public string InstanceCreator { get; set; } = string.Empty;

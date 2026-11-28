@@ -15,6 +15,15 @@ public sealed class JoinValidationResponse
     public int WorldCapacity;
     public string WorldAuthor = string.Empty;
     public string InstanceCreator = string.Empty;
+    public string InstanceRunId = string.Empty;
+}
+
+public sealed class InstanceCommand
+{
+    public string Id = string.Empty;
+    public string Action = string.Empty;
+    public string? UserId;
+    public string Reason = string.Empty;
 }
 
 public sealed class RuntimeRemoteConfig

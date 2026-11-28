@@ -81,7 +81,6 @@ public sealed class EventRouter
 
     public void Handle(IRaiseEventCallInfo info)
     {
-        info.Request.Cache = CacheOperations.DoNotCache;
         var code = info.Request.EvCode;
 
         // Discovery mode logs the first payloads of every code, known ones too: a feature that
@@ -103,10 +102,15 @@ public sealed class EventRouter
                 return;
 
             case EventCodes.Movement:
+            case EventCodes.ObjectSerialization:
             case EventCodes.Sync:
+            case EventCodes.PropSerialization:
             case EventCodes.Unknown23:
             case EventCodes.AvatarParameters:
+            case EventCodes.UdonUnreliableSerialization:
+            case EventCodes.UdonNetworkCall:
             case EventCodes.Voice:
+            case EventCodes.AdditionalPropSerialization:
             case EventCodes.PastEvents:
             case EventCodes.SyncEvents:
             case EventCodes.InitialSyncFinished:
@@ -223,7 +227,9 @@ public sealed class EventRouter
 
     private static bool IsMapped(byte code) => code switch
     {
-        EventCodes.Movement or EventCodes.Sync or EventCodes.Unknown23 or EventCodes.AvatarParameters or EventCodes.Voice
+        EventCodes.Movement or EventCodes.ObjectSerialization or EventCodes.Sync or EventCodes.PropSerialization
+            or EventCodes.Unknown23 or EventCodes.AvatarParameters or EventCodes.UdonUnreliableSerialization
+            or EventCodes.UdonNetworkCall or EventCodes.Voice or EventCodes.AdditionalPropSerialization
             or EventCodes.UdonSyncControl or EventCodes.UdonVariableSync
             or EventCodes.PastEvents or EventCodes.SyncEvents or EventCodes.InitialSyncFinished or EventCodes.ProcessEvent
             or EventCodes.Udon or EventCodes.AdditionalSync or EventCodes.ItemSpawn or EventCodes.Emoji or EventCodes.Chatbox
