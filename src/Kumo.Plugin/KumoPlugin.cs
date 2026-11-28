@@ -75,8 +75,7 @@ public sealed class KumoPlugin : PluginBase
         _ownership = ownership;
         var sharing = new SharingService(host, log, state, api);
         _sharing = sharing;
-        var control = new InstanceControlService(state, api, host, log,
-            options.MaxRoomAgeHours, options.EmptyRoomCloseMinutes);
+        var control = new InstanceControlService(state, api, host, log);
         _control = control;
         var purchases = AuthorizationService.IsLocalRoom(state.GameId) ? null : new PurchaseService(state, api, host, log);
         _purchases = purchases;
@@ -153,7 +152,6 @@ public sealed class KumoPlugin : PluginBase
         _state.WorldAuthor = identity.WorldAuthor ?? string.Empty;
         _state.InstanceCreator = identity.InstanceCreator ?? string.Empty;
         _state.InstanceRunId = identity.InstanceRunId ?? string.Empty;
-        _state.CreatedAt = DateTimeOffset.UtcNow;
 
         var actor = CreateActor(1, identity);
         _state.Actors[1] = actor;

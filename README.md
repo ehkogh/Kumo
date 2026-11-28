@@ -20,15 +20,11 @@ The plugin assembly is `Kumo.Plugin.dll` and the factory type is
         AssemblyName="Kumo.Plugin.dll"
         Type="Kumo.Plugin.KumoPluginFactory"
         ApiUrl="http://127.0.0.1:8080"
-        PhotonApiSecret="change-me"
-        MaxRoomAgeHours="24"
-        EmptyRoomCloseMinutes="30" />
+        PhotonApiSecret="change-me" />
 ```
 
-Kumo checks for staff close and kick commands every three seconds. Rooms close automatically
-after `MaxRoomAgeHours`, including occupied rooms. Set it to `0` to disable the age limit.
-An empty room is also closed after `EmptyRoomCloseMinutes` (default 30); `0` disables that
-fallback. OpenPhoton may close empty rooms sooner through its normal room lifecycle.
+Kumo checks for staff close and kick commands every three seconds. Empty rooms use
+the Photon server's normal room lifecycle.
 
 ## World media sync
 
