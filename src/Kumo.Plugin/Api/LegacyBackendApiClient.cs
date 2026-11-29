@@ -122,8 +122,13 @@ public sealed class LegacyBackendApiClient : IKumoApiClient
                 $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value ?? string.Empty)}"));
 
         var uri = $"{_options.ApiUrl}{path}?{queryString}";
-        using var response = Http.GetAsync(uri).GetAwaiter().GetResult();
+        // These calls block the room (joins, the purchase poll every 3 s, prop spawns): without a
+        // timeout a stalled API held every room for HttpClient's default 100 s, so Photon timed
+        // out along with it (2026-11-29). Same limit as instanceCommands.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var response = Http.GetAsync(uri, timeout.Token).GetAwaiter().GetResult();
         response.EnsureSuccessStatusCode();
+        // GetAsync has already read the body (ResponseContentRead) within the timeout.
         return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
     }
 }
