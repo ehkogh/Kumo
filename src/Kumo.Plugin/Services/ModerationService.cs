@@ -61,6 +61,34 @@ public sealed class ModerationService
                 SendMicOff(micTarget.ActorNumber);
                 break;
 
+            case ExecutiveActionTypes.MicVolumeAdjust:
+            case ExecutiveActionTypes.TeleportUser:
+                if (!IsInternalAdmin(source))
+                    return Fail(info, "This executive action requires an admin.");
+                if (!TryFindTarget(data, out var actionTarget))
+                    return Fail(info, "Could not find target user.");
+                RelayExecutiveAction(actionTarget.ActorNumber, data);
+                _log.Info($"Kumo: admin executive action {type} from actor {info.ActorNr} to actor {actionTarget.ActorNumber}.");
+                break;
+
+            case ExecutiveActionTypes.WarpToInstance:
+                if (!IsInternalAdmin(source))
+                    return Fail(info, "This executive action requires an admin.");
+                // A warp acts on the admin who clicked it, never on the selected player.
+                RelayExecutiveAction(source.ActorNumber, data);
+                _log.Info($"Kumo: admin warp action from actor {info.ActorNr}.");
+                break;
+
+            case ExecutiveActionTypes.Ban:
+            case ExecutiveActionTypes.PublicBan:
+                if (!IsInternalAdmin(source))
+                    return Fail(info, "This executive action requires an admin.");
+                if (!TryFindTarget(data, out var banTarget))
+                    return Fail(info, "Could not find target user.");
+                SendExecutiveMessage(banTarget.ActorNumber, GetString(data, ExecutiveActionFields.MainProperty));
+                _log.Info($"Kumo: admin ban action {type} from actor {info.ActorNr} to actor {banTarget.ActorNumber}.");
+                break;
+
             case ExecutiveActionTypes.MuteUser:
                 if (!TryFindTarget(data, out var muteTarget) ||
                     !TryGetBoolean(data, ExecutiveActionFields.MainProperty, out var muted))
@@ -78,7 +106,9 @@ public sealed class ModerationService
                 break;
 
             default:
-                _log.Warn($"Kumo: unsupported executive action {type} from actor {info.ActorNr}.");
+                _log.Warn($"Kumo: unsupported executive action {type} from actor {info.ActorNr}; fields: " +
+                    string.Join(", ", data.OrderBy(entry => entry.Key)
+                        .Select(entry => $"{entry.Key}:{entry.Value?.GetType().Name ?? "null"}")));
                 return Fail(info, "Unknown executive action type.");
         }
 
@@ -153,6 +183,12 @@ public sealed class ModerationService
                actor.UserId == _state.WorldAuthor ||
                actor.UserId == _state.InstanceCreator;
     }
+
+    private static bool IsInternalAdmin(ActorState actor) => actor.Identity.User.DeveloperType == "internal";
+
+    private void RelayExecutiveAction(int receiver, Dictionary<byte, object> data) =>
+        _host.BroadcastEvent(new List<int> { receiver }, 0, EventCodes.ExecutiveAction,
+            PhotonPayload.Wrap(0, data), 0);
 
     private bool TryFindTarget(Dictionary<byte, object> data, out ActorState target)
     {

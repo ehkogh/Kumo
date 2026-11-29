@@ -57,7 +57,7 @@ public sealed class PropertyService
             ["showSocialRank"] = true,
             ["steamUserId"] = "0",
             ["isInvisible"] = false,
-            ["canModerateInstance"] = false,
+            ["canModerateInstance"] = IsInternalAdmin(identity.User),
         };
 
         // Everything else the client sets passes through, as plain Photon does. The equipped look
@@ -115,6 +115,7 @@ public sealed class PropertyService
             if (current.ContainsKey("favatarDict")) result["favatarDict"] = ToAvatarProperties(identity.FavatarDict);
             if (current.ContainsKey("avatarLookDict")) result["avatarLookDict"] = ToLookProperties(identity.AvatarLookDict);
             if (current.ContainsKey("isInvisible") && !result.ContainsKey("isInvisible")) result["isInvisible"] = false;
+            if (current.ContainsKey("canModerateInstance")) result["canModerateInstance"] = IsInternalAdmin(identity.User);
             _log?.Info($"Kumo: actor {actorNumber} property update: {string.Join(", ", current.Keys.Cast<object>().Select(k => k is "user" or "avatarDict" or "favatarDict" or "avatarLookDict" ? k : $"{k}={current[k]}"))}");
             prepared = result;
             return true;
@@ -151,6 +152,8 @@ public sealed class PropertyService
 
     private static bool IsPrivileged(UserRecord user) =>
         user.Tags.Contains("admin_moderator") || user.DeveloperType == "internal";
+
+    private static bool IsInternalAdmin(UserRecord user) => user.DeveloperType == "internal";
 
     private static void CopyIfPresent(Hashtable source, Hashtable target, string key)
     {

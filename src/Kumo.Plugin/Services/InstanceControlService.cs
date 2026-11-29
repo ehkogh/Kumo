@@ -96,11 +96,12 @@ public sealed class InstanceControlService
             }
             return true;
         }
-        if (command.Action != "kick" || string.IsNullOrEmpty(command.UserId) || Closing) return false;
+        if (command.Action is not ("kick" or "logout") || string.IsNullOrEmpty(command.UserId) || Closing) return false;
         var actors = _state.Actors.Values.Where(a => a.UserId == command.UserId).ToList();
         if (actors.Count == 0) return false;
-        foreach (var actor in actors) Remove(actor.ActorNumber, "You were kicked from this instance.");
-        _log.Info($"Kumo: staff kicked {command.UserId} from {_state.GameId}.");
+        var message = command.Action == "logout" ? "An administrator signed you out." : "You were kicked from this instance.";
+        foreach (var actor in actors) Remove(actor.ActorNumber, message);
+        _log.Info($"Kumo: staff {command.Action} for {command.UserId} in {_state.GameId}.");
         return true;
     }
 

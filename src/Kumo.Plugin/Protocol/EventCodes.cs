@@ -78,8 +78,8 @@ public static class EventCodes
     public const byte WorldMetadata = 25;
 
     /// <summary>
-    /// Moderation. The server sends actions (warn, kick, mic off) and requests each joiner's block
-    /// and mute lists (type 20); clients answer that request on this code (type 21).
+    /// Moderation and internal admin actions. The server sends actions and requests each joiner's
+    /// block and mute lists (type 20); clients answer that request on this code (type 21).
     /// </summary>
     public const byte ExecutiveAction = 33;
 
@@ -212,6 +212,9 @@ public static class ExecutiveActionFields
     public const byte Message = 2;
     public const byte MainProperty = 3;
     public const byte Heading = 5;
+    public const byte LocationData = 6;
+    public const byte WorldId = 8;
+    public const byte InstanceId = 9;
     public const byte BlockedUsers = 10;
     public const byte MutedUsers = 11;
 }
@@ -220,7 +223,12 @@ public static class ExecutiveActionTypes
 {
     public const byte Warn = 3;
     public const byte Kick = 4;
+    public const byte PublicBan = 6;
+    public const byte Ban = 7;
     public const byte MicOff = 8;
+    public const byte MicVolumeAdjust = 9;
+    public const byte WarpToInstance = 11;
+    public const byte TeleportUser = 12;
     public const byte RequestPlayerModerations = 20;
     public const byte ReplyPlayerModerations = 21;
     public const byte BlockUser = 22;

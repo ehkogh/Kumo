@@ -198,7 +198,7 @@ public sealed class KumoPlugin : PluginBase
             _state!.InstanceRunId = identity.InstanceRunId;
 
         var isStaff = identity.User.Tags.Contains("admin_moderator");
-        var isCapacityExempt = isStaff ||
+        var isCapacityExempt = identity.User.DeveloperType == "internal" ||
                                identity.User.Id == _state!.WorldAuthor ||
                                identity.User.Id == _state.InstanceCreator;
 
