@@ -50,6 +50,8 @@ public sealed class SharingService
     private const byte KeyPropAttributes = 136;
     private const byte KeyPropDestroyFlag = 10;
     private const byte CreateStaticPortal = 129;
+    /// <summary>A print's placing action (its "Unique"): the print id in 128, no object id from the placer.</summary>
+    private const byte PrintPlace = 128;
     private const byte Destroy = 1;
 
     private readonly IPluginHost _host;
@@ -83,6 +85,19 @@ public sealed class SharingService
         // and Remove did nothing. 0 is taken as the ordinary case (2026-11-14).
         if (IsAction(data[KeyType], PropType) && IsAction(data[KeyAction], Destroy) && !data.Contains(KeyPropDestroyFlag))
             data[KeyPropDestroyFlag] = (byte)0;
+        // A placed print is action 128 (the print manager's "Unique"), not 0, so the Create path
+        // below never gave it the server's object id. The receiver requires 12 keys for it,
+        // "1,0,2,11,4,5,128,129,130,131,132,133", and the placer sends all but 2 (11 being added
+        // above); without it every receiver, the placer included, logged "ReceivePrintEvent invoked
+        // with bad property list for event of type Unique" and no print appeared (2026-11-30). Key
+        // 128 carries the print id; each receiver then fetches the print itself (ApiPrint.GetPrint).
+        // (2026.4.2-1953: print manager o40e334, required-key table built in its .cctor 0x17b6180,
+        // handler 0x17b3270 reads 2, 4, 5, 132, 133, 131, then 0x17b7120 reads 128.)
+        if (IsAction(data[KeyAction], PrintPlace) && data[KeyObjectId] is null or "")
+        {
+            data[KeyObjectId] = Guid.NewGuid().ToString();
+            _log.Info($"Kumo: print placed by actor {info.ActorNr} (print {data[(byte)128]}), object id {data[KeyObjectId]}.");
+        }
         if (IsAction(data[KeyType], 0) && IsAction(data[KeyAction], Destroy))
         {
             if (data[KeyPortalMarker] is string { Length: > 0 } destroyedId)
