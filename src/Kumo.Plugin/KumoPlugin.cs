@@ -250,6 +250,7 @@ public sealed class KumoPlugin : PluginBase
     public override void OnLeave(ILeaveGameCallInfo info)
     {
         _persistence?.OnLeave(info.ActorNr);
+        _sharing?.OnLeave(info.ActorNr);
         var nextMaster = PluginHost.GameActorsActive.Select(a => a.ActorNr).Where(a => a != info.ActorNr).DefaultIfEmpty(0).Min();
         _ownership?.OnLeave(info.ActorNr, PluginHost.MasterClientId != info.ActorNr && PluginHost.MasterClientId != 0 ? PluginHost.MasterClientId : nextMaster);
         if (_state is not null && _api is not null && _state.Actors.TryRemove(info.ActorNr, out var actor) && !InLocalRoom)

@@ -56,6 +56,15 @@ public sealed class SharingService
     private const byte PrintType = 4;
     /// <summary>A print's position update after it is moved: {2, 0: 4, 1: 2, 4, 5}.</summary>
     private const byte Update = 2;
+    /// <summary>Object type 7 (key 0): a pedestal shared from a group or event. Key 6 its lifetime in seconds, 0 until its owner leaves.</summary>
+    private const byte PedestalType = 7;
+    /// <summary>Object type 8 (key 0): a sticker.</summary>
+    private const byte StickerType = 8;
+    /// <summary>
+    /// How many stickers each player keeps placed; placing one more takes down their oldest. VRChat's
+    /// server does this (no client removes its own); with nothing doing it here, they piled up.
+    /// </summary>
+    public const int MaxStickersPerPlayer = 5;
     private const byte Destroy = 1;
 
     private readonly IPluginHost _host;
@@ -67,6 +76,10 @@ public sealed class SharingService
     private readonly Dictionary<string, (string ObjectId, int Placer)> _prints = new(StringComparer.Ordinal);
     /// <summary>Print object ids already taken down: the deleter's client repeats its Destroy until one comes back.</summary>
     private readonly HashSet<string> _removedPrints = new(StringComparer.Ordinal);
+    /// <summary>Each player's placed stickers, oldest first.</summary>
+    private readonly Dictionary<int, LinkedList<string>> _stickers = new();
+    /// <summary>Placed pedestals: object id -> owner and, for a timed one, its timer.</summary>
+    private readonly Dictionary<string, (int Owner, object? Timer)> _pedestals = new(StringComparer.Ordinal);
     private readonly object _portalTimersLock = new();
     private bool _stopped;
 
@@ -139,6 +152,10 @@ public sealed class SharingService
                 CancelPortalTimer(destroyedId);
             return true;
         }
+        if ((IsAction(data[KeyType], StickerType) || IsAction(data[KeyType], PedestalType)) && IsAction(data[KeyAction], Destroy)
+            && data[KeyObjectId] is string { Length: > 0 } goneId)
+            Forget(goneId);
+
         var staticPortalRequest = IsAction(data[KeyAction], CreateStaticPortal) && data.Contains(KeyPortalShortName);
         if (!staticPortalRequest && !IsAction(data[KeyAction], 0)) return true;
 
@@ -182,6 +199,12 @@ public sealed class SharingService
             if (IsAction(data[KeyType], PropType))
                 AddPropRecords(info, data);
             else if (!data.Contains(KeyStickerInt)) data[KeyStickerInt] = 0;
+
+            if (data[KeyObjectId] is string { Length: > 0 } placedId)
+            {
+                if (IsAction(data[KeyType], StickerType)) KeepNewestStickers(info.ActorNr, placedId);
+                else if (IsAction(data[KeyType], PedestalType)) TrackPedestal(info.ActorNr, placedId, data[KeyRequestedDuration]);
+            }
         }
 
         // The placer gets the server's version back too, as the confirmation: a portal stays at
@@ -292,7 +315,112 @@ public sealed class SharingService
             foreach (var timer in _portalTimers.Values)
                 _host.StopTimer(timer);
             _portalTimers.Clear();
+            foreach (var placed in _pedestals.Values)
+                if (placed.Timer is not null) _host.StopTimer(placed.Timer);
+            _pedestals.Clear();
         }
+    }
+
+    /// <summary>
+    /// A player left: their "until I leave" pedestals go (VRChat's option says so), and their
+    /// timed ones with them; their stickers stay but are no longer counted against anyone.
+    /// </summary>
+    public void OnLeave(int actor)
+    {
+        List<string> owned;
+        lock (_portalTimersLock)
+        {
+            _stickers.Remove(actor);
+            owned = _pedestals.Where(p => p.Value.Owner == actor).Select(p => p.Key).ToList();
+        }
+        foreach (var id in owned)
+        {
+            Forget(id);
+            SendObjectDestroy(PedestalType, id, actor);
+            _log.Info($"Kumo: pedestal {id} removed, its owner (actor {actor}) left.");
+        }
+    }
+
+    /// <summary>Counts a new sticker; past the cap, takes down that player's oldest.</summary>
+    private void KeepNewestStickers(int actor, string objectId)
+    {
+        string? oldest = null;
+        lock (_portalTimersLock)
+        {
+            if (!_stickers.TryGetValue(actor, out var mine)) _stickers[actor] = mine = new LinkedList<string>();
+            mine.AddLast(objectId);
+            if (mine.Count > MaxStickersPerPlayer)
+            {
+                oldest = mine.First!.Value;
+                mine.RemoveFirst();
+            }
+        }
+        if (oldest is null) return;
+        SendObjectDestroy(StickerType, oldest, actor);
+        _log.Info($"Kumo: actor {actor} has more than {MaxStickersPerPlayer} stickers; removed their oldest ({oldest}).");
+    }
+
+    /// <summary>
+    /// A pedestal: key 6 is its lifetime in seconds (90 for the 90-second option, seen live
+    /// 2026-11-30), 0 for one that stays until its owner leaves. Clients only count down; the
+    /// server takes it down, as with portals.
+    /// </summary>
+    private void TrackPedestal(int owner, string objectId, object? requested)
+    {
+        var seconds = requested switch { int i => i, short s => s, byte b => b, long l => (int)Math.Min(l, int.MaxValue), _ => 0 };
+        lock (_portalTimersLock)
+        {
+            if (_stopped) return;
+            object? timer = null;
+            if (seconds > 0)
+            {
+                timer = _host.CreateOneTimeTimer(() =>
+                {
+                    lock (_portalTimersLock)
+                    {
+                        if (_stopped || !_pedestals.TryGetValue(objectId, out var placed) || !ReferenceEquals(placed.Timer, timer)) return;
+                        _pedestals.Remove(objectId);
+                    }
+                    SendObjectDestroy(PedestalType, objectId, owner);
+                    _log.Info($"Kumo: pedestal {objectId} expired after {seconds} s.");
+                }, seconds * 1000);
+            }
+            _pedestals[objectId] = (owner, timer);
+        }
+        _log.Info($"Kumo: pedestal {objectId} placed by actor {owner}, " + (seconds > 0 ? $"{seconds} s" : "until they leave") + ".");
+    }
+
+    /// <summary>Stops tracking an object that is gone (taken down by its owner, or by us).</summary>
+    private void Forget(string objectId)
+    {
+        lock (_portalTimersLock)
+        {
+            if (_pedestals.TryGetValue(objectId, out var placed))
+            {
+                _pedestals.Remove(objectId);
+                if (placed.Timer is not null) _host.StopTimer(placed.Timer);
+            }
+            foreach (var list in _stickers.Values) list.Remove(objectId);
+        }
+    }
+
+    /// <summary>
+    /// Takes a sticker or pedestal down for everyone: ev 74 {0: type, 1: 1 (Destroy), 2: object id,
+    /// 11: actor}, the layout that works for prints. Key 11 must name a player still in the room.
+    /// </summary>
+    private void SendObjectDestroy(byte type, string objectId, int actor)
+    {
+        if (!_state.Actors.ContainsKey(actor)) actor = _state.Actors.Keys.DefaultIfEmpty(0).Min();
+        _host.BroadcastEvent(
+            ReciverGroup.All, actor, 0, EventCodes.ItemSpawn,
+            PhotonPayload.Wrap(actor, new Dictionary<byte, object>
+            {
+                [KeyType] = type,
+                [KeyAction] = Destroy,
+                [KeyObjectId] = objectId,
+                [KeyOwnerActor] = actor,
+            }),
+            CacheOperations.DoNotCache);
     }
 
     private void CancelPortalTimer(string portalId)
