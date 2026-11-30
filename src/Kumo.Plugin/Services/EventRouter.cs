@@ -48,6 +48,9 @@ public sealed class EventRouter
     /// <summary>A player's world has loaded (event 25): what is sent then (purchases).</summary>
     public Action<int>? WorldLoaded { get; set; }
 
+    /// <summary>Whether staff muted this actor (admin panel): their voice (event 1) is dropped.</summary>
+    public Func<int, bool>? IsMuted { get; set; }
+
     public EventRouter(
         IPluginHost host,
         IPluginLogger log,
@@ -87,6 +90,13 @@ public sealed class EventRouter
         // does not work may be riding on a code that is relayed fine but carries something new.
         if (_discovery && IsMapped(code)) Sample(code, info, "relayed (mapped)");
         if (_discovery) CountTraffic(code, info);
+
+        // A muted player's voice goes nowhere; everything else they send is untouched.
+        if (code == EventCodes.Voice && IsMuted?.Invoke(info.ActorNr) == true)
+        {
+            info.Cancel();
+            return;
+        }
 
         switch (code)
         {

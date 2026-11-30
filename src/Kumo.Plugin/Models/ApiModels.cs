@@ -24,6 +24,8 @@ public sealed class InstanceCommand
     public string Action = string.Empty;
     public string? UserId;
     public string Reason = string.Empty;
+    /// <summary>An action's settings as JSON ("limits": {capacity, maxStickers}).</summary>
+    public string? Data;
 }
 
 public sealed class RuntimeRemoteConfig

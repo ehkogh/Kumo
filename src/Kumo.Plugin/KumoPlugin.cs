@@ -105,6 +105,7 @@ public sealed class KumoPlugin : PluginBase
         {
             TraceViews = options.TraceViews,
             WorldLoaded = purchases is null ? null : purchases.OnWorldLoaded,
+            IsMuted = actorNr => state.Actors.TryGetValue(actorNr, out var muted) && state.MutedUsers.ContainsKey(muted.UserId),
         };
         if (options.DiscoveryMode)
             log.Info("Kumo: discovery mode on; unmapped 2026 event codes are relayed and logged.");

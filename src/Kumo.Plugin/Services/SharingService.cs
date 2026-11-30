@@ -64,7 +64,10 @@ public sealed class SharingService
     /// How many stickers each player keeps placed; placing one more takes down their oldest. VRChat's
     /// server does this (no client removes its own); with nothing doing it here, they piled up.
     /// </summary>
-    public const int MaxStickersPerPlayer = 5;
+    public const int DefaultMaxStickersPerPlayer = 5;
+
+    /// <summary>Stickers each player may have placed; staff can change it per room (0: stickers off).</summary>
+    public int MaxStickersPerPlayer { get; private set; } = DefaultMaxStickersPerPlayer;
     private const byte Destroy = 1;
 
     private readonly IPluginHost _host;
@@ -80,6 +83,9 @@ public sealed class SharingService
     private readonly Dictionary<int, LinkedList<string>> _stickers = new();
     /// <summary>Placed pedestals: object id -> owner and, for a timed one, its timer.</summary>
     private readonly Dictionary<string, (int Owner, object? Timer)> _pedestals = new(StringComparer.Ordinal);
+    // Everything placed here that is still up, by object id: stickers, pedestals, props and prints,
+    // with who placed it (the user stays known after they leave), for staff's "clear items".
+    private readonly Dictionary<string, (byte Type, int Actor, string UserId)> _placed = new(StringComparer.Ordinal);
     private readonly object _portalTimersLock = new();
     private bool _stopped;
 
@@ -114,6 +120,7 @@ public sealed class SharingService
             {
                 foreach (var placed in _prints.Where(p => p.Value.ObjectId == removedId).Select(p => p.Key).ToList())
                     _prints.Remove(placed);
+                Forget(removedId);
                 SendPrintDestroy(removedId, info.ActorNr);
                 _log.Info($"Kumo: print object {removedId} removed by actor {info.ActorNr}; sent Destroy to all.");
             }
@@ -144,7 +151,10 @@ public sealed class SharingService
             data[KeyObjectId] = Guid.NewGuid().ToString();
             _log.Info($"Kumo: print placed by actor {info.ActorNr} (print {data[(byte)128]}), object id {data[KeyObjectId]}.");
             if (data[(byte)128] is string { Length: > 0 } printId && data[KeyObjectId] is string objectId)
+            {
                 _prints[printId] = (objectId, info.ActorNr);
+                Track(PrintType, objectId, info.ActorNr);
+            }
         }
         if (IsAction(data[KeyType], 0) && IsAction(data[KeyAction], Destroy))
         {
@@ -155,6 +165,15 @@ public sealed class SharingService
         if ((IsAction(data[KeyType], StickerType) || IsAction(data[KeyType], PedestalType)) && IsAction(data[KeyAction], Destroy)
             && data[KeyObjectId] is string { Length: > 0 } goneId)
             Forget(goneId);
+
+        if (MaxStickersPerPlayer == 0 && IsAction(data[KeyType], StickerType) && IsAction(data[KeyAction], 0))
+        {
+            _log.Info($"Kumo: sticker from actor {info.ActorNr} not placed: stickers are off in this room.");
+            return false;
+        }
+        // A prop taken down by its owner.
+        if (IsAction(data[KeyType], PropType) && IsAction(data[KeyAction], Destroy) && data[KeyObjectId] is string { Length: > 0 } propGone)
+            Forget(propGone);
 
         var staticPortalRequest = IsAction(data[KeyAction], CreateStaticPortal) && data.Contains(KeyPortalShortName);
         if (!staticPortalRequest && !IsAction(data[KeyAction], 0)) return true;
@@ -202,8 +221,17 @@ public sealed class SharingService
 
             if (data[KeyObjectId] is string { Length: > 0 } placedId)
             {
-                if (IsAction(data[KeyType], StickerType)) KeepNewestStickers(info.ActorNr, placedId);
-                else if (IsAction(data[KeyType], PedestalType)) TrackPedestal(info.ActorNr, placedId, data[KeyRequestedDuration]);
+                if (IsAction(data[KeyType], StickerType))
+                {
+                    Track(StickerType, placedId, info.ActorNr);
+                    KeepNewestStickers(info.ActorNr, placedId);
+                }
+                else if (IsAction(data[KeyType], PedestalType))
+                {
+                    Track(PedestalType, placedId, info.ActorNr);
+                    TrackPedestal(info.ActorNr, placedId, data[KeyRequestedDuration]);
+                }
+                else if (IsAction(data[KeyType], PropType)) Track(PropType, placedId, info.ActorNr);
             }
         }
 
@@ -228,6 +256,7 @@ public sealed class SharingService
     {
         if (!_prints.TryGetValue(printId, out var placed)) return false;
         _prints.Remove(printId);
+        Forget(placed.ObjectId);
         if (!_removedPrints.Add(placed.ObjectId)) return true;
         // Key 11 must name a player in the room: the placer if still here.
         var actor = _state.Actors.ContainsKey(placed.Placer) ? placed.Placer
@@ -356,6 +385,7 @@ public sealed class SharingService
             }
         }
         if (oldest is null) return;
+        Forget(oldest);
         SendObjectDestroy(StickerType, oldest, actor);
         _log.Info($"Kumo: actor {actor} has more than {MaxStickersPerPlayer} stickers; removed their oldest ({oldest}).");
     }
@@ -380,6 +410,7 @@ public sealed class SharingService
                     {
                         if (_stopped || !_pedestals.TryGetValue(objectId, out var placed) || !ReferenceEquals(placed.Timer, timer)) return;
                         _pedestals.Remove(objectId);
+                        _placed.Remove(objectId);
                     }
                     SendObjectDestroy(PedestalType, objectId, owner);
                     _log.Info($"Kumo: pedestal {objectId} expired after {seconds} s.");
@@ -401,7 +432,68 @@ public sealed class SharingService
                 if (placed.Timer is not null) _host.StopTimer(placed.Timer);
             }
             foreach (var list in _stickers.Values) list.Remove(objectId);
+            _placed.Remove(objectId);
         }
+    }
+
+    private void Track(byte type, string objectId, int actor)
+    {
+        var userId = _state.Actors.TryGetValue(actor, out var placer) ? placer.UserId : string.Empty;
+        lock (_portalTimersLock) _placed[objectId] = (type, actor, userId);
+    }
+
+    /// <summary>
+    /// Staff changed the room's sticker cap: from now on a player keeps at most this many, and any
+    /// over it lose their oldest now. 0 takes every sticker down and stops new ones.
+    /// </summary>
+    public void SetMaxStickers(int max)
+    {
+        MaxStickersPerPlayer = Math.Max(0, max);
+        var excess = new List<(string ObjectId, int Actor)>();
+        lock (_portalTimersLock)
+        {
+            foreach (var pair in _stickers)
+                while (pair.Value.Count > MaxStickersPerPlayer)
+                {
+                    excess.Add((pair.Value.First!.Value, pair.Key));
+                    pair.Value.RemoveFirst();
+                }
+            // Stickers whose placer left are no longer in _stickers; with stickers off they go too.
+            if (MaxStickersPerPlayer == 0)
+                foreach (var placed in _placed.Where(p => p.Value.Type == StickerType && excess.All(e => e.ObjectId != p.Key)))
+                    excess.Add((placed.Key, placed.Value.Actor));
+        }
+        foreach (var (objectId, actor) in excess)
+        {
+            Forget(objectId);
+            SendObjectDestroy(StickerType, objectId, actor);
+        }
+        _log.Info($"Kumo: sticker cap set to {MaxStickersPerPlayer}; took down {excess.Count}.");
+    }
+
+    /// <summary>
+    /// Staff's "clear items": takes down every sticker, pedestal, prop and print placed here, or
+    /// with <paramref name="userId"/> only that player's (who may have left). How many went.
+    /// </summary>
+    public int ClearItems(string? userId)
+    {
+        List<KeyValuePair<string, (byte Type, int Actor, string UserId)>> gone;
+        lock (_portalTimersLock)
+            gone = _placed.Where(p => userId is null || p.Value.UserId == userId).ToList();
+        foreach (var item in gone)
+        {
+            var (type, actor, _) = item.Value;
+            Forget(item.Key);
+            if (type == PrintType)
+            {
+                foreach (var print in _prints.Where(p => p.Value.ObjectId == item.Key).Select(p => p.Key).ToList())
+                    _prints.Remove(print);
+                if (_removedPrints.Add(item.Key)) SendPrintDestroy(item.Key, actor);
+            }
+            else SendObjectDestroy(type, item.Key, actor);
+        }
+        _log.Info($"Kumo: cleared {gone.Count} placed item(s)" + (userId is null ? "" : $" of {userId}") + ".");
+        return gone.Count;
     }
 
     /// <summary>
@@ -411,15 +503,15 @@ public sealed class SharingService
     private void SendObjectDestroy(byte type, string objectId, int actor)
     {
         if (!_state.Actors.ContainsKey(actor)) actor = _state.Actors.Keys.DefaultIfEmpty(0).Min();
-        _host.BroadcastEvent(
-            ReciverGroup.All, actor, 0, EventCodes.ItemSpawn,
-            PhotonPayload.Wrap(actor, new Dictionary<byte, object>
-            {
-                [KeyType] = type,
-                [KeyAction] = Destroy,
-                [KeyObjectId] = objectId,
-                [KeyOwnerActor] = actor,
-            }),
+        var destroy = new Dictionary<byte, object>
+        {
+            [KeyType] = type,
+            [KeyAction] = Destroy,
+            [KeyObjectId] = objectId,
+            [KeyOwnerActor] = actor,
+        };
+        if (type == PropType) destroy[KeyPropDestroyFlag] = (byte)0;
+        _host.BroadcastEvent(ReciverGroup.All, actor, 0, EventCodes.ItemSpawn, PhotonPayload.Wrap(actor, destroy),
             CacheOperations.DoNotCache);
     }
 

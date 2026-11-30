@@ -15,6 +15,9 @@ public sealed class RoomState
 
     public int Capacity { get; set; }
 
+    /// <summary>Users staff muted in this room (admin panel): their voice is not relayed.</summary>
+    public ConcurrentDictionary<string, bool> MutedUsers { get; } = new(StringComparer.Ordinal);
+
     public string GameId { get; set; } = string.Empty;
 
     public string InstanceRunId { get; set; } = string.Empty;

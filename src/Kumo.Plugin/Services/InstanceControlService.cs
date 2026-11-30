@@ -101,6 +101,24 @@ public sealed class InstanceControlService
         // A deleted print placed here (VRCat PrintEndpoints.QueueRemovalFromRooms): the print id
         // travels in Reason.
         if (command.Action == "removePrint") return _sharing.RemovePrint(command.Reason);
+        if (Closing) return false;
+
+        // Admin panel room controls. Mute lasts for the room's life, rejoins included.
+        switch (command.Action)
+        {
+            case "mute" or "unmute":
+                if (string.IsNullOrEmpty(command.UserId)) return false;
+                if (command.Action == "mute") _state.MutedUsers[command.UserId!] = true;
+                else _state.MutedUsers.TryRemove(command.UserId!, out _);
+                _log.Info($"Kumo: staff {command.Action}d {command.UserId} in {_state.GameId}.");
+                return true;
+            case "clearItems":
+                _sharing.ClearItems(string.IsNullOrEmpty(command.UserId) ? null : command.UserId);
+                return true;
+            case "limits":
+                return ApplyLimits(command.Data);
+        }
+
         if (command.Action is not ("kick" or "logout") || string.IsNullOrEmpty(command.UserId) || Closing) return false;
         var actors = _state.Actors.Values.Where(a => a.UserId == command.UserId).ToList();
         if (actors.Count == 0) return false;
@@ -108,6 +126,30 @@ public sealed class InstanceControlService
         foreach (var actor in actors) Remove(actor.ActorNumber, message);
         _log.Info($"Kumo: staff {command.Action} for {command.UserId} in {_state.GameId}.");
         return true;
+    }
+
+    /// <summary>
+    /// "limits" from the admin panel, <c>{capacity, maxStickers}</c> (either may be null: unchanged).
+    /// The player cap is the room's own (joins past twice it are refused, as for the world's); the
+    /// sticker cap takes effect at once.
+    /// </summary>
+    private bool ApplyLimits(string? data)
+    {
+        if (string.IsNullOrEmpty(data)) return false;
+        RoomLimits? limits;
+        try { limits = Newtonsoft.Json.JsonConvert.DeserializeObject<RoomLimits>(data!); }
+        catch (Newtonsoft.Json.JsonException) { return false; }
+        if (limits is null) return false;
+        if (limits.Capacity is int capacity and > 0) _state.Capacity = capacity;
+        if (limits.MaxStickers is int stickers and >= 0) _sharing.SetMaxStickers(stickers);
+        _log.Info($"Kumo: staff limits for {_state.GameId}: capacity {_state.Capacity}, stickers {_sharing.MaxStickersPerPlayer}.");
+        return true;
+    }
+
+    private sealed class RoomLimits
+    {
+        [Newtonsoft.Json.JsonProperty("capacity")] public int? Capacity { get; set; }
+        [Newtonsoft.Json.JsonProperty("maxStickers")] public int? MaxStickers { get; set; }
     }
 
     private void Close(string message)
