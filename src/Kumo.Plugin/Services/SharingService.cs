@@ -65,6 +65,8 @@ public sealed class SharingService
     private readonly Dictionary<string, object> _portalTimers = new(StringComparer.Ordinal);
     /// <summary>Prints placed in this room: print id -> the object id Kumo gave it and its placer.</summary>
     private readonly Dictionary<string, (string ObjectId, int Placer)> _prints = new(StringComparer.Ordinal);
+    /// <summary>Print object ids already taken down: the deleter's client repeats its Destroy until one comes back.</summary>
+    private readonly HashSet<string> _removedPrints = new(StringComparer.Ordinal);
     private readonly object _portalTimersLock = new();
     private bool _stopped;
 
@@ -87,6 +89,22 @@ public sealed class SharingService
         // was not present in the required properties map" (2026.4.2-1953: sent by the placed print
         // o98362c::o22e7ab 0x2764f50, rejected by the dispatcher 0x17af140). Not relayed.
         if (IsAction(data[KeyType], PrintType) && IsAction(data[KeyAction], Update)) return false;
+        // Deleting a placed print, the client sends {0: 4, 1: 1, 2: object id} and repeats it (four
+        // times in two seconds) until the server's Destroy comes back: no client takes a print down
+        // on its own, the deleter included. Relayed as the client asks, it never reached the
+        // deleter, so the print stayed for them (2026-11-30). The server's Destroy goes to all,
+        // once per print.
+        if (IsAction(data[KeyType], PrintType) && IsAction(data[KeyAction], Destroy))
+        {
+            if (data[KeyObjectId] is string { Length: > 0 } removedId && _removedPrints.Add(removedId))
+            {
+                foreach (var placed in _prints.Where(p => p.Value.ObjectId == removedId).Select(p => p.Key).ToList())
+                    _prints.Remove(placed);
+                SendPrintDestroy(removedId, info.ActorNr);
+                _log.Info($"Kumo: print object {removedId} removed by actor {info.ActorNr}; sent Destroy to all.");
+            }
+            return false;
+        }
         // Every shared-object event carries the sender's actor number in key 11, stamped by the
         // server; the client's dispatcher (2026.4.1p1 0x12e8ac0) reads it before the action and
         // silently drops the event without it. Kumo added it to Creates only, so a placed prop's
@@ -186,22 +204,32 @@ public sealed class SharingService
     {
         if (!_prints.TryGetValue(printId, out var placed)) return false;
         _prints.Remove(printId);
+        if (!_removedPrints.Add(placed.ObjectId)) return true;
         // Key 11 must name a player in the room: the placer if still here.
         var actor = _state.Actors.ContainsKey(placed.Placer) ? placed.Placer
             : _state.Actors.Keys.DefaultIfEmpty(0).Min();
+        SendPrintDestroy(placed.ObjectId, actor);
+        _log.Info($"Kumo: print {printId} removed (object id {placed.ObjectId}); sent Destroy to all.");
+        return true;
+    }
+
+    /// <summary>
+    /// The print Destroy, to everyone. Its four required keys are taken to be 0, 1, 2 and 11 (the
+    /// table's contents aren't readable); 10 goes too, as a prop's Destroy needs it, since keys
+    /// beyond the required ones are ignored (a placed print carries several).
+    /// </summary>
+    private void SendPrintDestroy(string objectId, int actor) =>
         _host.BroadcastEvent(
             ReciverGroup.All, actor, 0, EventCodes.ItemSpawn,
             PhotonPayload.Wrap(actor, new Dictionary<byte, object>
             {
                 [KeyType] = PrintType,
                 [KeyAction] = Destroy,
-                [KeyObjectId] = placed.ObjectId,
+                [KeyObjectId] = objectId,
                 [KeyOwnerActor] = actor,
+                [KeyPropDestroyFlag] = (byte)0,
             }),
             CacheOperations.DoNotCache);
-        _log.Info($"Kumo: print {printId} removed (object id {placed.ObjectId}); sent Destroy to all.");
-        return true;
-    }
 
     /// <summary>Keys with short values, for the print diagnostics.</summary>
     private static string Describe(IDictionary data) => string.Join(", ", data.Keys.Cast<object>().Select(k => k + "=" + (data[k] switch
