@@ -166,6 +166,8 @@ public sealed class KumoPlugin : PluginBase
         info.Request.ActorProperties = prepared;
         info.Continue();
         _moderation!.RequestExistingForActor(1);
+        // In Instance counts a lone creator only after a moderation reply about itself (ConfirmSelf).
+        _moderation.ConfirmSelf(1);
         _rateLimits!.SendConfiguration(1);
     }
 
@@ -238,6 +240,7 @@ public sealed class KumoPlugin : PluginBase
         info.Continue();
 
         _moderation!.RequestExistingForActor(info.ActorNr);
+        _moderation.ConfirmSelf(info.ActorNr);
         _moderation.RequestNewActorFromOthers(info.ActorNr);
         _rateLimits!.SendConfiguration(info.ActorNr);
         _interactions!.Announce();

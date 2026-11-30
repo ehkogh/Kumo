@@ -35,6 +35,7 @@ public sealed class ModerationService
                 break;
 
             case ExecutiveActionTypes.Kick:
+            case ExecutiveActionTypes.Kick2026:
                 if (!CanModerate(source))
                     return Fail(info, "Not allowed to kick.");
                 if (!TryFindTarget(data, out var kickTarget))
@@ -148,6 +149,21 @@ public sealed class ModerationService
 
             _host.BroadcastEvent(new List<int> { actor.ActorNumber }, 0, EventCodes.ExecutiveAction, data, 0);
         }
+    }
+
+    /// <summary>
+    /// Tells a player their own moderation state (not blocked, not muted), as a type 21 reply
+    /// about themselves. The 2026 client announces a player to the room (and refreshes Social →
+    /// In Instance) only once that player's moderation state has been applied, which happens when
+    /// any type 21 reply is handled: its handler (2026.4.2-1953 oa575ff+o1f1602 MoveNext 0x1174f20)
+    /// applies the lists to every registered player, the local one included. Replies were only ever
+    /// about other actors, so a player alone in a new room never got one and In Instance read 0
+    /// until someone else joined (2026-11-30).
+    /// </summary>
+    public void ConfirmSelf(int actorNumber)
+    {
+        SendReply(actorNumber, actorNumber, blocked: false, muted: false);
+        _log.Info($"Kumo: moderation reply to actor {actorNumber} about itself.");
     }
 
     private void HandleModerationSnapshot(int sourceActor, Dictionary<byte, object> data)

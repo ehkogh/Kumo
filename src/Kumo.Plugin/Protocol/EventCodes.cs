@@ -221,6 +221,13 @@ public static class ExecutiveActionFields
 
 public static class ExecutiveActionTypes
 {
+    /// <summary>
+    /// Kick as the 2026 client's staff menu sends it: <c>{0: 1, 1: target user id, 3: reason}</c>
+    /// (seen on LarpChat 2026-11-30). The 2026 client renumbered the staff actions, so the older
+    /// numbers below are not what its buttons send.
+    /// </summary>
+    public const byte Kick2026 = 1;
+
     public const byte Warn = 3;
     public const byte Kick = 4;
     public const byte PublicBan = 6;
