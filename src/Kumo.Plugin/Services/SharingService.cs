@@ -82,8 +82,9 @@ public sealed class SharingService
     public bool Prepare(IRaiseEventCallInfo info)
     {
         if (info.Request.Data is not IDictionary data) return true;
-        if (IsAction(data[KeyType], PrintType))
-            _log.Info($"Kumo: print event from actor {info.ActorNr}: {Describe(data)}");
+        // Every shared-object event with its values (type in key 0, action in key 1), as the client
+        // sent it: how stickers, pedestals and the rest are encoded is read from these.
+        _log.Info($"Kumo: ev74 from actor {info.ActorNr} (type {data[KeyType]}, action {data[KeyAction]}): {Describe(data)}");
         // A print's position update is for the server: the print manager's receive table has no
         // entry for action 2, so every receiver logged "Required property for event type Update
         // was not present in the required properties map" (2026.4.2-1953: sent by the placed print
