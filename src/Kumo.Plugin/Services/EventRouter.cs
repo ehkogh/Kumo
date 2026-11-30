@@ -143,8 +143,8 @@ public sealed class EventRouter
                 return;
 
             case EventCodes.ItemSpawn:
-                _sharing.Prepare(info);
-                info.Continue();
+                if (_sharing.Prepare(info)) info.Continue();
+                else info.Cancel();
                 return;
 
             case EventCodes.UserUpdate:

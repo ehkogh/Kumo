@@ -13,14 +13,16 @@ public sealed class InstanceControlService
     private readonly IKumoApiClient _api;
     private readonly IPluginHost _host;
     private readonly IPluginLogger _log;
+    private readonly SharingService _sharing;
     private readonly Dictionary<string, bool> _processed = new(StringComparer.Ordinal);
     private object? _timer;
     private bool _polling;
 
     public bool Closing { get; private set; }
 
-    public InstanceControlService(RoomState state, IKumoApiClient api, IPluginHost host, IPluginLogger log)
+    public InstanceControlService(RoomState state, IKumoApiClient api, IPluginHost host, IPluginLogger log, SharingService sharing)
     {
+        _sharing = sharing;
         _state = state;
         _api = api;
         _host = host;
@@ -96,6 +98,9 @@ public sealed class InstanceControlService
             }
             return true;
         }
+        // A deleted print placed here (VRCat PrintEndpoints.QueueRemovalFromRooms): the print id
+        // travels in Reason.
+        if (command.Action == "removePrint") return _sharing.RemovePrint(command.Reason);
         if (command.Action is not ("kick" or "logout") || string.IsNullOrEmpty(command.UserId) || Closing) return false;
         var actors = _state.Actors.Values.Where(a => a.UserId == command.UserId).ToList();
         if (actors.Count == 0) return false;

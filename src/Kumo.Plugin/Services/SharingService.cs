@@ -52,6 +52,10 @@ public sealed class SharingService
     private const byte CreateStaticPortal = 129;
     /// <summary>A print's placing action (its "Unique"): the print id in 128, no object id from the placer.</summary>
     private const byte PrintPlace = 128;
+    /// <summary>Object type 4 (key 0): a print.</summary>
+    private const byte PrintType = 4;
+    /// <summary>A print's position update after it is moved: {2, 0: 4, 1: 2, 4, 5}.</summary>
+    private const byte Update = 2;
     private const byte Destroy = 1;
 
     private readonly IPluginHost _host;
@@ -59,6 +63,8 @@ public sealed class SharingService
     private readonly RoomState _state;
     private readonly Api.IKumoApiClient _api;
     private readonly Dictionary<string, object> _portalTimers = new(StringComparer.Ordinal);
+    /// <summary>Prints placed in this room: print id -> the object id Kumo gave it and its placer.</summary>
+    private readonly Dictionary<string, (string ObjectId, int Placer)> _prints = new(StringComparer.Ordinal);
     private readonly object _portalTimersLock = new();
     private bool _stopped;
 
@@ -70,9 +76,17 @@ public sealed class SharingService
         _api = api;
     }
 
-    public void Prepare(IRaiseEventCallInfo info)
+    /// <summary>Fills in what the server adds to a shared-object event. False: don't relay it.</summary>
+    public bool Prepare(IRaiseEventCallInfo info)
     {
-        if (info.Request.Data is not IDictionary data) return;
+        if (info.Request.Data is not IDictionary data) return true;
+        if (IsAction(data[KeyType], PrintType))
+            _log.Info($"Kumo: print event from actor {info.ActorNr}: {Describe(data)}");
+        // A print's position update is for the server: the print manager's receive table has no
+        // entry for action 2, so every receiver logged "Required property for event type Update
+        // was not present in the required properties map" (2026.4.2-1953: sent by the placed print
+        // o98362c::o22e7ab 0x2764f50, rejected by the dispatcher 0x17af140). Not relayed.
+        if (IsAction(data[KeyType], PrintType) && IsAction(data[KeyAction], Update)) return false;
         // Every shared-object event carries the sender's actor number in key 11, stamped by the
         // server; the client's dispatcher (2026.4.1p1 0x12e8ac0) reads it before the action and
         // silently drops the event without it. Kumo added it to Creates only, so a placed prop's
@@ -97,15 +111,17 @@ public sealed class SharingService
         {
             data[KeyObjectId] = Guid.NewGuid().ToString();
             _log.Info($"Kumo: print placed by actor {info.ActorNr} (print {data[(byte)128]}), object id {data[KeyObjectId]}.");
+            if (data[(byte)128] is string { Length: > 0 } printId && data[KeyObjectId] is string objectId)
+                _prints[printId] = (objectId, info.ActorNr);
         }
         if (IsAction(data[KeyType], 0) && IsAction(data[KeyAction], Destroy))
         {
             if (data[KeyPortalMarker] is string { Length: > 0 } destroyedId)
                 CancelPortalTimer(destroyedId);
-            return;
+            return true;
         }
         var staticPortalRequest = IsAction(data[KeyAction], CreateStaticPortal) && data.Contains(KeyPortalShortName);
-        if (!staticPortalRequest && !IsAction(data[KeyAction], 0)) return;
+        if (!staticPortalRequest && !IsAction(data[KeyAction], 0)) return true;
 
         if (staticPortalRequest)
         {
@@ -113,7 +129,7 @@ public sealed class SharingService
             // receive handler recognizes actions 0..3; action 0 with flag 129=1 selects the
             // registered static marker instead of decoding coordinates (2026.4 client RVAs
             // 0x178BFC0, 0x160B520, 0x160BAB0).
-            if (data[KeyPortalMarker] is not string { Length: > 0 } marker) return;
+            if (data[KeyPortalMarker] is not string { Length: > 0 } marker) return true;
             data[KeyAction] = (byte)0;
             data[KeyPortalStatic] = (byte)1;
             if (!data.Contains(KeyPosition)) data[KeyPosition] = new byte[12];
@@ -157,7 +173,44 @@ public sealed class SharingService
 
         _log.Info($"Kumo: shared object create from actor {info.ActorNr} (object id {data[KeyObjectId]}, key 130 = {data[(byte)130]}), sent to all: " +
                   string.Join(", ", data.Keys.Cast<object>().Select(k => $"{k}={data[k]?.GetType().Name}")));
+        return true;
     }
+
+    /// <summary>
+    /// Takes a placed print down for everyone: the print manager's Destroy (ev 74 {0: 4, 1: 1,
+    /// 2: object id, 11: actor}), which only the server sends; no client raises one (2026.4.2-1953:
+    /// Destroy handler 0x17ac8f0 finds the print by key 2). VRCat asks for it when the print is
+    /// deleted (instance command "removePrint"). False when the print isn't placed here.
+    /// </summary>
+    public bool RemovePrint(string printId)
+    {
+        if (!_prints.TryGetValue(printId, out var placed)) return false;
+        _prints.Remove(printId);
+        // Key 11 must name a player in the room: the placer if still here.
+        var actor = _state.Actors.ContainsKey(placed.Placer) ? placed.Placer
+            : _state.Actors.Keys.DefaultIfEmpty(0).Min();
+        _host.BroadcastEvent(
+            ReciverGroup.All, actor, 0, EventCodes.ItemSpawn,
+            PhotonPayload.Wrap(actor, new Dictionary<byte, object>
+            {
+                [KeyType] = PrintType,
+                [KeyAction] = Destroy,
+                [KeyObjectId] = placed.ObjectId,
+                [KeyOwnerActor] = actor,
+            }),
+            CacheOperations.DoNotCache);
+        _log.Info($"Kumo: print {printId} removed (object id {placed.ObjectId}); sent Destroy to all.");
+        return true;
+    }
+
+    /// <summary>Keys with short values, for the print diagnostics.</summary>
+    private static string Describe(IDictionary data) => string.Join(", ", data.Keys.Cast<object>().Select(k => k + "=" + (data[k] switch
+    {
+        byte[] bytes => BitConverter.ToString(bytes, 0, Math.Min(bytes.Length, 16)) + (bytes.Length > 16 ? "..." : ""),
+        string text => "\"" + (text.Length > 48 ? text.Substring(0, 48) + "..." : text) + "\"",
+        null => "null",
+        var value => $"{value} ({value.GetType().Name})",
+    })));
 
     /// <summary>
     /// A prop Create carries the records to build it from, which VRChat's server adds after reading

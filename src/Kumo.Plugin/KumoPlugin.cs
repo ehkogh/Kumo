@@ -75,7 +75,7 @@ public sealed class KumoPlugin : PluginBase
         _ownership = ownership;
         var sharing = new SharingService(host, log, state, api);
         _sharing = sharing;
-        var control = new InstanceControlService(state, api, host, log);
+        var control = new InstanceControlService(state, api, host, log, sharing);
         _control = control;
         var purchases = AuthorizationService.IsLocalRoom(state.GameId) ? null : new PurchaseService(state, api, host, log);
         _purchases = purchases;
