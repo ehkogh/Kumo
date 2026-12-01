@@ -288,6 +288,9 @@ public sealed class SharingService
     private static string Describe(IDictionary data) => string.Join(", ", data.Keys.Cast<object>().Select(k => k + "=" + (data[k] switch
     {
         byte[] bytes => BitConverter.ToString(bytes, 0, Math.Min(bytes.Length, 16)) + (bytes.Length > 16 ? "..." : ""),
+        // View ids (a prop's action 129, key 136) and the like: the values, not the type name.
+        int[] ints => "[" + string.Join(",", ints.Take(32)) + (ints.Length > 32 ? ",..." : "") + "]",
+        object[] items => "[" + string.Join(",", items.Take(32).Select(i => i?.ToString() ?? "null")) + (items.Length > 32 ? ",..." : "") + "]",
         string text => "\"" + (text.Length > 48 ? text.Substring(0, 48) + "..." : text) + "\"",
         null => "null",
         var value => $"{value} ({value.GetType().Name})",
