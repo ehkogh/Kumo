@@ -204,6 +204,12 @@ public sealed class PersistenceService
                     var template = TemplateFor(o.View);
                     if (template is null || template.DoNotPersist) continue;
                     if (o.Path is not null && template.InitialPath is not null && o.Path != template.InitialPath) continue;
+                    // Saves from before Udon was recorded get it now, written on the next save.
+                    if (o.Udon is null && StoredUdon.From(template) is { } udon)
+                    {
+                        o.Udon = udon;
+                        DirtySince ??= DateTime.UtcNow;
+                    }
                     _objects[(o.View, o.Code)] = o;
                 }
                 return CurrentLocked();
@@ -266,6 +272,7 @@ public sealed class PersistenceService
                     Code = code,
                     Is8Bit = is8Bit,
                     Path = template.InitialPath,
+                    Udon = StoredUdon.From(template),
                     Bunches = parts.Select(p => new StoredBunch { Time = p.Time, Index = p.Index, Data = Convert.ToBase64String(p.Data) }).ToList(),
                 };
                 DirtySince ??= DateTime.UtcNow;
@@ -304,7 +311,28 @@ public sealed class StoredObject
     public byte Code { get; set; }
     public bool Is8Bit { get; set; }
     public string? Path { get; set; }
+    /// <summary>
+    /// The synced variables of each Udon behaviour on the object, as the world declared them at join
+    /// (ComponentInfo.UdonInfo). The bunches carry values only; this is what names and types them,
+    /// for the admin panel's editor. Kumo itself never reads it.
+    /// </summary>
+    public List<StoredUdon>? Udon { get; set; }
     public List<StoredBunch> Bunches { get; set; } = new();
+}
+
+public sealed class StoredUdon
+{
+    public string[] Names { get; set; } = Array.Empty<string>();
+    public string[] Types { get; set; } = Array.Empty<string>();
+
+    internal static List<StoredUdon>? From(ObjectMetadata template)
+    {
+        var udon = template.Components
+            .Where(c => c.UdonNames is not null || c.UdonTypes is not null)
+            .Select(c => new StoredUdon { Names = c.UdonNames ?? Array.Empty<string>(), Types = c.UdonTypes ?? Array.Empty<string>() })
+            .ToList();
+        return udon.Count > 0 ? udon : null;
+    }
 }
 
 public sealed class StoredBunch
