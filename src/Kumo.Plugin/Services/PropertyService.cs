@@ -14,7 +14,7 @@ public sealed class PropertyService
     private static readonly HashSet<string> Managed = new(StringComparer.Ordinal)
     {
         "user", "avatarDict", "favatarDict", "avatarLookDict", "modTag", "isInvisible", "canModerateInstance", "steamUserId",
-        "inVRMode", "showSocialRank", "avatarEyeHeight", "avatarHipHeight",
+        "inVRMode", "showSocialRank", "avatarEyeHeight", "avatarHipHeight", "platform",
     };
 
     private readonly RoomState _state;
@@ -116,12 +116,18 @@ public sealed class PropertyService
             if (current.ContainsKey("avatarLookDict")) result["avatarLookDict"] = ToLookProperties(identity.AvatarLookDict);
             if (current.ContainsKey("isInvisible") && !result.ContainsKey("isInvisible")) result["isInvisible"] = false;
             if (current.ContainsKey("canModerateInstance")) result["canModerateInstance"] = IsInternalAdmin(identity.User);
+            if (current.ContainsKey("platform")) result["platform"] = PlatformOf(identity.User);
             _log?.Info($"Kumo: actor {actorNumber} property update: {string.Join(", ", current.Keys.Cast<object>().Select(k => k is "user" or "avatarDict" or "favatarDict" or "avatarLookDict" ? k : $"{k}={current[k]}"))}");
             prepared = result;
             return true;
         }
 
         result["user"] = userProperties;
+        // The device they joined from, as a top-level property: the 2026 client's player reads
+        // props["platform"] (a string) for the platform icon other players see on hover. No client
+        // sends it (the server's to set, like "user"); without it a Quest player showed no icon
+        // (2026-12-02).
+        result["platform"] = PlatformOf(identity.User);
         result["avatarDict"] = ToAvatarProperties(identity.AvatarDict);
         result["favatarDict"] = ToAvatarProperties(identity.FavatarDict);
         // The look worn on the avatar: the client puts its accessories on from this (by id and
@@ -154,6 +160,10 @@ public sealed class PropertyService
         user.Tags.Contains("admin_moderator") || user.DeveloperType == "internal";
 
     private static bool IsInternalAdmin(UserRecord user) => user.DeveloperType == "internal";
+
+    /// <summary>The API's platform for the player (android, ios, standalonewindows), PC when unknown.</summary>
+    private static string PlatformOf(UserRecord user) =>
+        user.LastPlatform is { Length: > 0 } platform ? platform : "standalonewindows";
 
     private static void CopyIfPresent(Hashtable source, Hashtable target, string key)
     {
