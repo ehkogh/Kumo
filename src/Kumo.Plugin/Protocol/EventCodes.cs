@@ -71,6 +71,18 @@ public static class EventCodes
     public const byte OwnershipTransfer = 22;
 
     /// <summary>
+    /// Ownership request: <c>int[] {viewId, x}</c>, from a player who wants an object whose
+    /// ownership mode is Request (the client's networked-object enum: Fixed 0, Takeover 1,
+    /// Request 2). Meant for the current owner, whose client (2026.4.2-1953 o082453::o89b84e,
+    /// reached from the event dispatcher's 21 branch, the same as 209 in 2022) checks it owns the
+    /// view, looks the requester up by the event's sender, runs the world's
+    /// <c>_onOwnershipRequest</c>, and answers with <see cref="OwnershipTransfer"/> if it agrees.
+    /// Kumo forwards it to the owner with the requester as sender (OwnershipService.Request).
+    /// Before 2026-12-02 it was dropped as unmapped, so such objects never changed hands.
+    /// </summary>
+    public const byte OwnershipRequest = 21;
+
+    /// <summary>
     /// New in 2026: the joiner's persistence metadata, raised once after 23:
     /// <c>[1, 0, byte[] gzip([int32 length][FlatBuffers32 WorldMetadata])]</c>. The server
     /// records it and restores the player (PersistenceService). Not relayed.

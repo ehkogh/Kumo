@@ -52,6 +52,38 @@ public sealed class OwnershipService
             _log.Info($"Kumo: view {view} now owned by actor {owner} (asked by {info.ActorNr})");
     }
 
+    /// <summary>
+    /// An ownership request (<see cref="EventCodes.OwnershipRequest"/>), passed to whoever owns
+    /// the view now, sent as the requester: the owner's client finds the requester by the sender.
+    /// An owner Kumo hasn't seen a transfer for is the player whose view range holds the id
+    /// (actor * 100000 + n: their avatar, props and persistence), else the master.
+    /// </summary>
+    public void Request(IRaiseEventCallInfo info)
+    {
+        info.Cancel();
+        if (!TryRead(info.Request.Data, out var view, out var other))
+        {
+            _log.Warn($"Kumo: malformed ownership request from actor {info.ActorNr}: {info.Request.Data?.GetType().FullName}");
+            return;
+        }
+        var owner = OwnerOf(view);
+        if (Interlocked.Increment(ref _loggedRequests) <= 50)
+            _log.Info($"Kumo: actor {info.ActorNr} asks for view {view} ({other}); owner {owner}{(owner == 0 ? ", nobody to ask" : "")}");
+        if (owner == 0 || owner == info.ActorNr) return;
+        _host.BroadcastEvent(new List<int> { owner }, info.ActorNr, EventCodes.OwnershipRequest,
+            PhotonPayload.Wrap(info.ActorNr, new[] { view, other }), 0);
+    }
+
+    private int OwnerOf(int view)
+    {
+        if (_owners.TryGetValue(view, out var owner) && _state.Actors.ContainsKey(owner)) return owner;
+        var rangeOwner = view / 100000;
+        if (rangeOwner > 0 && _state.Actors.ContainsKey(rangeOwner)) return rangeOwner;
+        return _host.MasterClientId;
+    }
+
+    private int _loggedRequests;
+
     /// <summary>Objects owned by someone who left go back to the master.</summary>
     public void OnLeave(int actor, int master)
     {

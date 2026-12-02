@@ -152,6 +152,10 @@ public sealed class EventRouter
                 _ownership.Handle(info);
                 return;
 
+            case EventCodes.OwnershipRequest:
+                _ownership.Request(info);
+                return;
+
             case EventCodes.ItemSpawn:
                 if (_sharing.Prepare(info)) info.Continue();
                 else info.Cancel();
@@ -243,7 +247,7 @@ public sealed class EventRouter
             or EventCodes.UdonSyncControl or EventCodes.UdonVariableSync
             or EventCodes.PastEvents or EventCodes.SyncEvents or EventCodes.InitialSyncFinished or EventCodes.ProcessEvent
             or EventCodes.Udon or EventCodes.AdditionalSync or EventCodes.ItemSpawn or EventCodes.Emoji or EventCodes.Chatbox
-            or EventCodes.ChatboxTyping or EventCodes.AvatarFile or EventCodes.WorldMetadata or EventCodes.OwnershipTransfer
+            or EventCodes.ChatboxTyping or EventCodes.AvatarFile or EventCodes.WorldMetadata or EventCodes.OwnershipTransfer or EventCodes.OwnershipRequest
             or EventCodes.RateLimits or EventCodes.Interest or EventCodes.ExecutiveAction or EventCodes.Properties
             or EventCodes.InteractionPermissions or EventCodes.Instantiate or EventCodes.UserUpdate => true,
         _ => code >= 200,
