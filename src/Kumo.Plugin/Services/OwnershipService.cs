@@ -48,7 +48,7 @@ public sealed class OwnershipService
 
         _owners[view] = owner;
         Announce(_state.Actors.Keys.ToList(), view, owner);
-        if (Interlocked.Increment(ref _logged) <= 20)
+        if (Interlocked.Increment(ref _logged) <= 200)
             _log.Info($"Kumo: view {view} now owned by actor {owner} (asked by {info.ActorNr})");
     }
 
@@ -67,9 +67,18 @@ public sealed class OwnershipService
             return;
         }
         var owner = OwnerOf(view);
-        if (Interlocked.Increment(ref _loggedRequests) <= 50)
-            _log.Info($"Kumo: actor {info.ActorNr} asks for view {view} ({other}); owner {owner}{(owner == 0 ? ", nobody to ask" : "")}");
-        if (owner == 0 || owner == info.ActorNr) return;
+        if (Interlocked.Increment(ref _loggedRequests) <= 200)
+            _log.Info($"Kumo: actor {info.ActorNr} asks for view {view} ({other}); owner {owner}{(owner == 0 || owner == info.ActorNr ? ", granted" : "")}");
+        if (owner == 0 || owner == info.ActorNr)
+        {
+            // Nobody to ask, or (by Kumo's guess) the requester owns it already: no 22 would ever
+            // come back, while the other clients may believe someone else owns it (the master,
+            // for an object nobody has taken yet) and ignore the requester's sync. Settle it:
+            // the requester owns it, for everyone.
+            _owners[view] = info.ActorNr;
+            Announce(_state.Actors.Keys.ToList(), view, info.ActorNr);
+            return;
+        }
         _host.BroadcastEvent(new List<int> { owner }, info.ActorNr, EventCodes.OwnershipRequest,
             PhotonPayload.Wrap(info.ActorNr, new[] { view, other }), 0);
     }
